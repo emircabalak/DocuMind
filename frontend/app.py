@@ -1,21 +1,32 @@
-import streamlit as st
+import uuid
+
 import requests
+import streamlit as st
+
+from frontend.components.analytics_view import render as analytics_render
+from frontend.components.chat import render as chat_render
+from frontend.components.uploader import render as uploader_render
 
 API_URL = "http://localhost:8000/api"
 
-st.set_page_config(page_title="RAG Document Assistant", page_icon="📄", layout="wide")
-st.title("📄 RAG Document Assistant")
+st.set_page_config(page_title="DocuMind Pro", page_icon="🧠", layout="wide")
 
-# --- Sidebar: document management ---
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
 with st.sidebar:
-    st.header("Collections")
+    st.title("🧠 DocuMind Pro")
+    st.caption("Production RAG Platform")
+    st.divider()
 
     try:
-        resp = requests.get(f"{API_URL}/collections", timeout=5)
-        collections = resp.json().get("collections", [])
+        resp = requests.get(f"{API_URL}/collections", timeout=3)
+        collections = resp.json().get("collections", []) if resp.ok else []
     except Exception:
         collections = []
-        st.warning("⚠️ Backend not reachable. Make sure the API is running.")
+        st.warning("⚠️ Backend not reachable")
 
     selected = st.selectbox(
         "Active collection",
@@ -23,72 +34,26 @@ with st.sidebar:
     )
 
     st.divider()
-    st.subheader("Upload a document")
+    st.caption(f"Session: `{st.session_state.session_id[:8]}...`")
 
-    new_col = st.text_input("Collection name", placeholder="research-papers")
-    uploaded = st.file_uploader("Choose file (PDF, TXT, MD)", type=["pdf", "txt", "md"])
+    if st.button("🔄 New Session"):
+        st.session_state.session_id = str(uuid.uuid4())
+        st.session_state.messages = []
+        st.rerun()
 
-    if st.button("Upload & Index", disabled=not (uploaded and new_col)):
-        with st.spinner("Indexing..."):
-            resp = requests.post(
-                f"{API_URL}/documents/upload",
-                files={"file": (uploaded.name, uploaded.getvalue())},
-                data={"collection": new_col},
-            )
-        if resp.ok:
-            st.success(resp.json()["message"])
-            st.rerun()
-        else:
-            st.error(resp.json().get("detail", "Upload failed"))
-
-    st.divider()
-    if collections and st.button("🗑️ Delete selected collection", type="secondary"):
+    if collections and selected != "(none)" and st.button("🗑️ Delete collection", type="secondary"):
         resp = requests.delete(f"{API_URL}/collections/{selected}")
         if resp.ok:
             st.success(f"Deleted '{selected}'")
             st.rerun()
-        else:
-            st.error(resp.json().get("detail", "Delete failed"))
 
-# --- Main: chat interface ---
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+tab_chat, tab_upload, tab_analytics = st.tabs(["💬 Chat", "📤 Upload", "📊 Analytics"])
 
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
-        if msg.get("sources"):
-            with st.expander("📚 Sources"):
-                for s in msg["sources"]:
-                    st.markdown(f"**{s['source']}** — page {s['page']}")
-                    st.caption(s["excerpt"])
+with tab_chat:
+    chat_render(API_URL, selected, st.session_state.session_id)
 
-if prompt := st.chat_input("Ask a question about your documents..."):
-    if selected == "(none)":
-        st.warning("Upload and select a collection first.")
-    else:
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
+with tab_upload:
+    uploader_render(API_URL)
 
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                resp = requests.post(
-                    f"{API_URL}/query",
-                    json={"collection": selected, "question": prompt},
-                )
-            if resp.ok:
-                data = resp.json()
-                st.markdown(data["answer"])
-                if data["sources"]:
-                    with st.expander("📚 Sources"):
-                        for s in data["sources"]:
-                            st.markdown(f"**{s['source']}** — page {s['page']}")
-                            st.caption(s["excerpt"])
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": data["answer"],
-                    "sources": data["sources"],
-                })
-            else:
-                st.error(resp.json().get("detail", "Query failed"))
+with tab_analytics:
+    analytics_render(API_URL)

@@ -1,141 +1,179 @@
-# RAG Document Assistant
+# DocuMind Pro
 
-A production-ready Retrieval-Augmented Generation (RAG) system that lets you upload documents (PDF, TXT, Markdown) and query them with natural language. Built with LangChain, ChromaDB, FastAPI, and Streamlit.
+A production-grade Retrieval-Augmented Generation (RAG) platform. Upload documents, query them through a 4-node LangGraph agent pipeline with hybrid search, maintain multi-turn conversations, evaluate answer quality with RAGAS, and monitor usage with a live analytics dashboard.
 
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────┐
-│               Streamlit Frontend                 │
-│   Upload Docs │ Chat Interface │ Source Viewer   │
-└────────────────────┬─────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│              STREAMLIT FRONTEND                       │
+│   Chat (multi-turn) | Upload (async) | Analytics      │
+└─────────────────────┬─────────────────────────────────┘
                      │ HTTP REST
-┌────────────────────▼─────────────────────────────┐
-│                FastAPI Backend                   │
-│  POST /documents/upload                          │
-│  POST /query                                     │
-│  GET  /collections                               │
-│  DELETE /collections/{name}                      │
-└──────┬──────────────────────────┬────────────────┘
-       │                          │
-┌──────▼──────────┐    ┌──────────▼──────────────┐
-│   Ingestion     │    │      RAG Chain           │
-│  PyPDF2         │    │  LangChain RetrievalQA   │
-│  RecursiveText  │    │  GPT-4o-mini / Gemini    │
-│  Splitter       │    │  Flash                   │
-└──────┬──────────┘    └──────────┬───────────────┘
-       │ embed                    │ retrieve
-┌──────▼──────────────────────────▼───────────────┐
-│                 ChromaDB                        │
-│          Persistent Vector Store                │
-│  OpenAI text-embedding-3-small │ Gemini Embed   │
-└─────────────────────────────────────────────────┘
+┌─────────────────────▼─────────────────────────────────┐
+│                   FASTAPI BACKEND                     │
+│  /documents/upload  /tasks/{id}  /query               │
+│  /collections  /analytics  /evaluation/run            │
+└───┬──────────────────────────────────┬──────────────────┘
+    │ Celery                              │ LangGraph Pipeline
+┌───▼──────────┐  ┌────────────────▼─────────────────┐
+│ Redis + Worker │  │ Router → Retriever → Validator   │
+│ async ingest   │  │              → Synthesizer         │
+│ progress track │  └─────────────────┬─────────────────┘
+└────┬──────────┘          │ retrieve
+     │ store      ┌──────────▼────────────────┐
+     └──────────►│ ChromaDB + BM25 Index    │
+                 │ RRF Fusion + CrossEncoder │
+                 └──────────────────────────┘
 ```
 
 ## Features
 
-- **Multi-format ingestion** — PDF, TXT, and Markdown files
-- **Provider flexibility** — Switch between OpenAI and Google Gemini via a single `.env` variable
-- **Source citations** — Every answer includes the source document, page number, and a text excerpt
-- **Collection management** — Organize documents into named collections; add or delete via UI or API
-- **Persistent storage** — ChromaDB persists embeddings to disk; no re-indexing on restart
-- **Interactive API docs** — FastAPI auto-generates Swagger UI at `/docs`
-
-## Tech Stack
-
-| Layer | Technology |
+| Feature | Implementation |
 |---|---|
-| Frontend | Streamlit |
-| Backend API | FastAPI + Uvicorn |
-| RAG Orchestration | LangChain |
-| Vector Database | ChromaDB |
-| Embeddings | OpenAI `text-embedding-3-small` / Google `embedding-001` |
-| LLM | OpenAI `gpt-4o-mini` / Google `gemini-2.0-flash` |
-| Document Parsing | PyPDF2 (PDF), pathlib (TXT / MD) |
-| Text Chunking | LangChain `RecursiveCharacterTextSplitter` |
+| **Hybrid search** | BM25 + semantic embeddings fused with Reciprocal Rank Fusion |
+| **Re-ranking** | CrossEncoder `ms-marco-MiniLM-L-6-v2` reorders top-8 to top-4 |
+| **Multi-agent pipeline** | LangGraph: QueryRouter → HybridRetriever → Validator → Synthesizer |
+| **Conversation memory** | Redis-backed session history, injected into each prompt |
+| **Async ingestion** | Celery + Redis worker with per-step progress tracking |
+| **RAGAS evaluation** | faithfulness, answer\_relevancy, context\_recall, context\_precision |
+| **Analytics dashboard** | Plotly charts: queries per collection, latency over time |
+| **Multi-provider** | OpenAI or Google Gemini — swap via a single `.env` variable |
+| **Docker ready** | `docker compose up` starts backend + worker + frontend + Redis |
 
 ## Quickstart
 
-### 1. Clone and install
+### Option A — Docker (recommended)
 
 ```bash
-git clone https://github.com/emircabalak/Claude.git
-cd Claude
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+git clone https://github.com/emircabalak/Claude.git && cd Claude
+cp .env.example .env          # add your API key
+docker compose up --build
+```
+
+- Frontend: http://localhost:8501
+- API docs: http://localhost:8000/docs
+
+### Option B — Local
+
+```bash
+git clone https://github.com/emircabalak/Claude.git && cd Claude
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
+cp .env.example .env          # add your API key
 
-### 2. Configure environment
+# Terminal 1: Redis
+docker run -p 6379:6379 redis:7-alpine
 
-```bash
-cp .env.example .env
-# Open .env and add your API key
-```
-
-### 3. Start the backend
-
-```bash
+# Terminal 2: FastAPI backend
 uvicorn app.main:app --reload
-# Swagger UI → http://localhost:8000/docs
-```
 
-### 4. Start the frontend (new terminal)
+# Terminal 3: Celery worker
+celery -A worker.celery_app.celery worker --loglevel=info
 
-```bash
+# Terminal 4: Streamlit frontend
 streamlit run frontend/app.py
-# Opens at http://localhost:8501
 ```
 
 ## API Reference
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/documents/upload` | Upload and index a document (`multipart/form-data`) |
-| `POST` | `/api/query` | Query a collection (`{collection, question}` JSON) |
-| `GET` | `/api/collections` | List all indexed collections |
-| `DELETE` | `/api/collections/{name}` | Delete a collection and its vectors |
-
-### Example — query via curl
-
-```bash
-curl -X POST http://localhost:8000/api/query \
-  -H "Content-Type: application/json" \
-  -d '{"collection": "my-docs", "question": "What is the main topic?"}'
-```
+| `POST` | `/api/documents/upload` | Upload file; returns `task_id` |
+| `GET` | `/api/tasks/{task_id}` | Poll async ingestion progress |
+| `POST` | `/api/query` | Query collection (multi-turn) |
+| `GET` | `/api/collections` | List indexed collections |
+| `DELETE` | `/api/collections/{name}` | Remove collection + BM25 index |
+| `DELETE` | `/api/sessions/{id}` | Clear conversation history |
+| `GET` | `/api/analytics/stats` | Aggregate query stats |
+| `GET` | `/api/analytics/logs` | Raw query log |
+| `POST` | `/api/evaluation/run` | Run RAGAS evaluation |
 
 ## Project Structure
 
 ```
 ├── app/
-│   ├── main.py               # FastAPI app + CORS + env loading
+│   ├── config.py            # Pydantic settings (single source of truth)
 │   ├── ingestion/
-│   │   ├── loader.py         # PDF / TXT / MD → LangChain Documents
-│   │   └── chunker.py        # RecursiveCharacterTextSplitter wrapper
+│   │   ├── loader.py          # PDF / TXT / MD → Documents
+│   │   ├── chunker.py         # RecursiveCharacterTextSplitter
+│   │   └── tasks.py           # Celery async ingest task
 │   ├── vectorstore/
-│   │   ├── embeddings.py     # Embedding provider factory
-│   │   └── chroma.py         # ChromaDB add / search / list / delete
-│   ├── rag/
-│   │   └── chain.py          # LLM factory + RetrievalQA chain builder
+│   │   ├── embeddings.py      # Embedding provider factory
+│   │   ├── chroma.py          # ChromaDB CRUD
+│   │   └── bm25.py            # BM25Okapi keyword index
+│   ├── search/
+│   │   ├── hybrid.py          # Reciprocal Rank Fusion
+│   │   └── reranker.py        # CrossEncoder re-ranking
+│   ├── memory/
+│   │   └── session.py         # Redis-backed conversation history
+│   ├── agents/
+│   │   ├── graph.py           # LangGraph StateGraph definition
+│   │   ├── router.py          # Query type classifier
+│   │   ├── retriever.py       # Hybrid search + rerank node
+│   │   ├── validator.py       # Context relevance check
+│   │   └── synthesizer.py     # Conversation-aware answer generator
+│   ├── analytics/
+│   │   └── logger.py          # Redis query log (latency, collection, session)
+│   ├── evaluation/
+│   │   └── ragas_eval.py      # RAGAS pipeline wrapper
 │   └── api/
-│       └── routes.py         # FastAPI route handlers + Pydantic models
+│       ├── routes.py          # Core endpoints (upload, query, collections)
+│       ├── analytics.py       # /analytics/stats and /analytics/logs
+│       └── evaluation.py      # /evaluation/run
 ├── frontend/
-│   └── app.py                # Streamlit chat UI
-├── .env.example              # Environment variable template
+│   ├── app.py               # 3-tab Streamlit app
+│   └── components/
+│       ├── chat.py            # Multi-turn chat UI
+│       ├── uploader.py        # Async upload with progress bar
+│       └── analytics_view.py  # Plotly charts
+├── worker/
+│   └── celery_app.py        # Celery app + broker config
+├── docker-compose.yml
+├── Dockerfile.backend / .worker / .frontend
 ├── requirements.txt
-└── README.md
+├── requirements-dev.txt     # ragas + test tools
+└── .env.example
 ```
 
-## Why RAG?
+## Architecture Deep Dive
 
-Standard LLMs have a knowledge cutoff and no access to private documents. RAG closes this gap:
+### Hybrid Search
 
-1. **Chunk** — Split documents into overlapping 1 000-character segments (200-char overlap preserves cross-boundary context)
-2. **Embed** — Convert each chunk to a high-dimensional vector capturing semantic meaning
-3. **Retrieve** — At query time, embed the question and fetch the top-4 most similar chunks
-4. **Augment** — Inject retrieved chunks into the LLM prompt as grounding context
+Pure semantic search misses exact keyword matches; pure BM25 misses semantic similarity. This system runs both in parallel and merges results using **Reciprocal Rank Fusion (RRF)**:
 
-This avoids the cost of fine-tuning while enabling accurate, source-grounded answers over any private document collection.
+```
+score(doc) = Σ 1 / (rank_in_list + 60)
+```
+
+The merged top-8 candidates are then re-ranked by a `CrossEncoder` (pairwise query-document scoring), which is slower but significantly more accurate than bi-encoder similarity alone.
+
+### LangGraph Agent Pipeline
+
+```
+Query
+  └→ Router       classifies intent (factual / analytical / comparison / summarization)
+       └→ Retriever  hybrid_search(k=8) → rerank(top_k=4)
+            └→ Validator  LLM checks context relevance; short-circuits to END if irrelevant
+                 └→ Synthesizer  injects conversation history + query type into prompt
+```
+
+The conditional edge in the Validator prevents hallucinated answers when the retrieved context is unrelated to the question.
+
+### RAGAS Evaluation
+
+Send test cases to `POST /api/evaluation/run`:
+
+```json
+{
+  "collection": "my-docs",
+  "test_cases": [
+    {"question": "What is X?", "ground_truth": "X is ..."}
+  ]
+}
+```
+
+Returns `faithfulness`, `answer_relevancy`, `context_recall`, `context_precision` — standard RAG quality metrics that are reproducible and comparable across system versions.
 
 ## License
 

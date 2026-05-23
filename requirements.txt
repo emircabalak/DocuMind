@@ -1,14 +1,36 @@
+# Core API
 fastapi
 uvicorn[standard]
+python-multipart
+python-dotenv
+pydantic-settings
+
+# LangChain ecosystem
 langchain
 langchain-openai
 langchain-google-genai
 langchain-chroma
 langchain-text-splitters
+
+# Vector store
 chromadb
+
+# Hybrid search
+rank-bm25
+sentence-transformers
+
+# Multi-agent
+langgraph
+
+# Document parsing
 PyPDF2
-python-multipart
-python-dotenv
+
+# Async task queue
+celery
+redis
+
+# Frontend
 streamlit
+plotly
+pandas
 requests
-pydantic
