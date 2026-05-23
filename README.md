@@ -46,7 +46,7 @@ A production-grade Retrieval-Augmented Generation (RAG) platform. Upload documen
 ### Option A — Docker (recommended)
 
 ```bash
-git clone https://github.com/emircabalak/Claude.git && cd Claude
+git clone https://github.com/emircabalak/DocuMind.git && cd DocuMind
 cp .env.example .env          # add your API key
 docker compose up --build
 ```
@@ -57,7 +57,8 @@ docker compose up --build
 ### Option B — Local
 
 ```bash
-git clone https://github.com/emircabalak/Claude.git && cd Claude
+git clone
+https://github.com/emircabalak/DocuMind.git && cd DocuMind
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # add your API key
