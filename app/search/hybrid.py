@@ -9,12 +9,12 @@ from app.vectorstore.chroma import similarity_search
 def _reciprocal_rank_fusion(
     results_list: List[List[Document]], rrf_k: int = 60
 ) -> List[Document]:
-    scores: Dict[str, float] = {}
-    doc_map: Dict[str, Document] = {}
+    scores: Dict[tuple, float] = {}
+    doc_map: Dict[tuple, Document] = {}
 
     for results in results_list:
         for rank, doc in enumerate(results):
-            key = doc.page_content[:150]
+            key = (doc.metadata.get("source"), doc.page_content)  # first 150 chars collided on shared headers
             scores[key] = scores.get(key, 0) + 1 / (rank + rrf_k)
             doc_map[key] = doc
 
