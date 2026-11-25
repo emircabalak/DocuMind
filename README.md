@@ -1,6 +1,6 @@
 # DocuMind Pro
 
-A production-grade Retrieval-Augmented Generation (RAG) platform. Upload documents, query them through a 4-node LangGraph agent pipeline with hybrid search, maintain multi-turn conversations, evaluate answer quality with RAGAS, and monitor usage with a live analytics dashboard.
+A Retrieval-Augmented Generation (RAG) app built to learn the full stack (portfolio project, no production users). Upload documents, query them through a 4-node LangGraph agent pipeline with hybrid search, maintain multi-turn conversations, evaluate answer quality with RAGAS, and monitor usage with a live analytics dashboard.
 
 ## Architecture
 
