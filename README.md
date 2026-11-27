@@ -38,12 +38,12 @@ A Retrieval-Augmented Generation (RAG) app built to learn the full stack (portfo
 | **Async ingestion** | Celery + Redis worker with per-step progress tracking |
 | **RAGAS evaluation** | faithfulness, answer\_relevancy, context\_recall, context\_precision |
 | **Analytics dashboard** | Plotly charts: queries per collection, latency over time |
-| **Multi-provider** | OpenAI or Google Gemini — swap via a single `.env` variable |
+| **Multi-provider** | OpenAI or Google Gemini, swap via a single `.env` variable |
 | **Docker ready** | `docker compose up` starts backend + worker + frontend + Redis |
 
 ## Quickstart
 
-### Option A — Docker (recommended)
+### Option A: Docker (recommended)
 
 ```bash
 git clone https://github.com/emircabalak/DocuMind.git && cd DocuMind
@@ -54,7 +54,7 @@ docker compose up --build
 - Frontend: http://localhost:8501
 - API docs: http://localhost:8000/docs
 
-### Option B — Local
+### Option B: Local
 
 ```bash
 git clone
@@ -137,6 +137,38 @@ streamlit run frontend/app.py
 └── .env.example
 ```
 
+## Retrieval ablation (BEIR SciFact)
+
+Does each retrieval stage earn its place? [`benchmarks/scifact_retrieval.py`](benchmarks/scifact_retrieval.py) runs the app's own BM25 tokenizer, RRF fusion and CrossEncoder reranker on SciFact (5,183 abstracts, 300 test queries). Two changes from the app: the dense model is `BAAI/bge-small-en-v1.5` run locally instead of OpenAI embeddings, and each abstract is one chunk.
+
+Standard BEIR setting (100 results per retriever):
+
+| Retriever | nDCG@10 | Recall@100 |
+|---|---|---|
+| BM25 | 0.652 | 0.873 |
+| Dense (bge-small) | 0.713 | 0.942 |
+| Hybrid (RRF) | 0.704 | 0.965 |
+| Hybrid + rerank top 8 | 0.691 | 0.965 |
+| Hybrid + rerank top 30 | 0.698 | 0.965 |
+
+BM25 lands close to the published BEIR number (0.665), and bge-small matches its reported score, so the setup is sound.
+
+As the app actually runs it (8 results per retriever, fused, reranked to the 4 chunks the LLM sees), Recall@4 of the final context:
+
+| Pipeline | Recall@4 |
+|---|---|
+| BM25 only | 0.706 |
+| Dense only | 0.725 |
+| Hybrid, no rerank | 0.754 |
+| Hybrid + rerank (current app) | 0.742 |
+
+Paired over queries, with 95% bootstrap intervals:
+
+- Hybrid beats dense alone by +0.029 [+0.000, +0.058] and BM25 alone by +0.048 [+0.014, +0.082]. Fusion helps, though the margin over dense is small.
+- The reranker changes Recall@4 by -0.012 [-0.046, +0.022]. No measurable gain. `ms-marco-MiniLM-L-6-v2` was trained on web search queries, and SciFact queries are scientific claims, so this is a domain mismatch rather than proof that reranking never helps.
+
+One dataset with one dense model, so this says nothing yet about the app's real documents. It does show the reranker should be measured on the target data before it is kept.
+
 ## Architecture Deep Dive
 
 ### Hybrid Search
@@ -147,7 +179,7 @@ Pure semantic search misses exact keyword matches; pure BM25 misses semantic sim
 score(doc) = Σ 1 / (rank_in_list + 60)
 ```
 
-The merged top-8 candidates are then re-ranked by a `CrossEncoder` (pairwise query-document scoring), which is slower but significantly more accurate than bi-encoder similarity alone.
+The merged top-8 candidates are then re-ranked by a `CrossEncoder` (pairwise query-document scoring). On SciFact this step did not improve the final context (see Retrieval ablation below), so whether it pays for its latency depends on the domain.
 
 ### LangGraph Agent Pipeline
 
@@ -174,7 +206,7 @@ Send test cases to `POST /api/evaluation/run`:
 }
 ```
 
-Returns `faithfulness`, `answer_relevancy`, `context_recall`, `context_precision` — standard RAG quality metrics that are reproducible and comparable across system versions.
+Returns `faithfulness`, `answer_relevancy`, `context_recall`, `context_precision`, standard RAG quality metrics that are reproducible and comparable across system versions.
 
 ## License
 

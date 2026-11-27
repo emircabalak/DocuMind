@@ -1,0 +1,59 @@
+{
+ "n_queries": 300,
+ "dense_model": "BAAI/bge-small-en-v1.5",
+ "beir_100_deep": {
+  "bm25": {
+   "ndcg@10": 0.6519,
+   "recall@4": 0.7058,
+   "recall@100": 0.8731
+  },
+  "dense": {
+   "ndcg@10": 0.7127,
+   "recall@4": 0.725,
+   "recall@100": 0.9417
+  },
+  "hybrid (RRF)": {
+   "ndcg@10": 0.7044,
+   "recall@4": 0.7452,
+   "recall@100": 0.965
+  },
+  "hybrid + rerank top 8": {
+   "ndcg@10": 0.6912,
+   "recall@4": 0.7364,
+   "recall@100": 0.965
+  },
+  "hybrid + rerank top 30": {
+   "ndcg@10": 0.698,
+   "recall@4": 0.7311,
+   "recall@100": 0.965
+  },
+  "dense + rerank top 30": {
+   "ndcg@10": 0.7039,
+   "recall@4": 0.7397,
+   "recall@100": 0.9417
+  }
+ },
+ "app_recall@4": {
+  "bm25 only": 0.7058,
+  "dense only": 0.725,
+  "hybrid, no rerank": 0.7536,
+  "hybrid + rerank (app)": 0.7417
+ },
+ "paired_ci": {
+  "rerank (app) - hybrid, recall@4": [
+   -0.0118,
+   -0.0458,
+   0.0217
+  ],
+  "hybrid - dense only, recall@4": [
+   0.0286,
+   0.0001,
+   0.058
+  ],
+  "hybrid - bm25 only, recall@4": [
+   0.0477,
+   0.0144,
+   0.0821
+  ]
+ }
+}
